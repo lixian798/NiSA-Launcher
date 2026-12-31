@@ -1,0 +1,38 @@
+NiSA Launcher
+Copyright 2026 ybshayu
+
+This product includes software developed by the project author and is
+licensed under the GNU General Public License v3.0 (see LICENSE).
+
+DISCLAIMER / 商标与归属声明
+
+This is an unofficial community project. It is not affiliated with, endorsed
+by, or connected to Nissan Motor Co., Ltd., HSAE, or AutoNavi (Amap) in any
+way. NISSAN, QASHQAI, 逍客, 高德 and other trademarks belong to their
+respective owners; any mention in this repository is solely for describing
+device compatibility and interoperability, and does not constitute
+trademark use.
+
+本项目为社区非官方作品,与东风日产、HSAE、高德等公司无任何隶属、合作或认可关系。
+相关商标归其各自权利人所有;仓库中的提及仅用于描述设备兼容性与互操作性。
+
+INTEROPERABILITY / 互操作说明
+
+This project operates with services and broadcast interfaces exposed by the
+target head-unit platform. Third-party software, services, names, protocols,
+and documentation remain the property of their respective rights holders.
+Nothing in this notice grants rights to any third-party software or content.
+
+本项目与目标车机平台公开的运行时服务和广播接口配合工作。第三方软件、服务、
+名称、协议及文档的权利仍归各自权利人所有；本声明不授予任何第三方软件或内容
+的使用许可。
+
+THIRD-PARTY ASSETS / 素材说明
+
+Trademarks, logos, screenshots, photographs, character artwork, wallpapers,
+and other third-party media remain the property of their respective rights
+holders. The project's GPLv3 license does not grant rights to third-party
+content.
+
+商标、标志、截图、照片、角色美术、壁纸及其他第三方媒体仍归各自权利人所有。
+本项目的 GPLv3 许可证不授予任何第三方内容的使用权。
