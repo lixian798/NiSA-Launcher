@@ -1,0 +1,57 @@
+name: release-v1.0.51
+
+on:
+  push:
+    paths:
+      - '.release-trigger'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Create v1.0.51 release with APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/NisaLauncher_v1.0.51.apk "https://aka.doubaocdn.com/s/9CV6ML3pu2"
+          ls -l /tmp/NisaLauncher_v1.0.51.apk
+          rm -rf .github .release-trigger
+          git config user.name "lixian798"
+          git config user.email "3099347479@qq.com"
+          git add -A
+          git commit -m "chore: remove one-time release workflow"
+          git push origin HEAD:main
+          cat > /tmp/notes.md <<'EOF'
+          ## NiSA 桌面 · 车机适配二创版 v1.0.51
+
+          基于开源项目 [ybshayu/NiSA-Launcher](https://github.com/ybshayu/NiSA-Launcher)（原作者 ybshayu，Copyright 2026 ybshayu，GPL-3.0）的车机适配二创改版。
+
+          > 本版本为二次创作，非原作者官方版本；界面优化与功能改动均为二创内容，遵循 GPL-3.0 协议，仅供学习交流。
+
+          ### 本次二创主要改动
+
+          - **信息页投屏大卡**：车机信息页直接显示 CarLink 手机投屏，支持实时预览与触摸回控；可连接/断开、改地址、搜索手机、全屏显示、画面适配（完整 / 裁剪 / 拉伸）、红蓝互换、画质 360/480/720、帧率 15–60。
+          - **透明秒级大时钟**：信息页去掉底卡与日期，只保留居中的时间并精确到秒；放大 1.5 倍、位置下移，颜色与设置里的「时钟颜色」同步，顶栏重复时间已取消。
+          - **极简模式卡片透明度**：卡片背景不透明度 20%–100% 可调（默认 60%），拖动滑杆即时生效。
+          - **动态壁纸**：支持 H.264 MP4 与实况 JPG，三套主页无声循环播放。
+          - **车机性能专项优化**：删除无入口旧导航视图与冗余资源，StatusBar 状态缓存、日志关闭时跳过字符串拼接、复用 Runnable、图标懒加载，APK 约 533 KB。
+
+          ### 安装说明
+
+          - 适用于 Android 4.4.3（API 19）车机，1920×1080 / 1920×720 横屏。
+          - 下载下方 `NisaLauncher_v1.0.51.apk` 覆盖安装即可；首次使用请按系统提示授予必要权限。
+
+          ### 原作与二创声明
+
+          - 原作：NiSA Launcher，作者 ybshayu，Copyright 2026 ybshayu，开源协议 GPL-3.0。
+          - 本视频/本项目展示的改动均为二创改版，非原作者官方版本。
+          - 本项目继续遵循 GPL-3.0 协议，保留原作版权声明（见仓库 LICENSE 与 NOTICE）。
+          EOF
+          gh release create v1.0.51 /tmp/NisaLauncher_v1.0.51.apk --title "v1.0.51 - 车机适配二创版（投屏大卡 / 透明时钟 / 性能优化）" --notes-file /tmp/notes.md --target main
