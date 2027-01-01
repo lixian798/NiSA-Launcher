@@ -63,6 +63,29 @@ public final class Vec {
         return bmp;
     }
 
+    /**
+     * 按目标尺寸等比缩放路径后再渲染的描边图标（v1.0.56）：
+     * 原 bitmap() 只放大线宽、没缩放 24 坐标空间路径，放大图标时会出现
+     * 「底图圆圈变大、里面图案没变大」。这里先把 24 空间路径缩放到 size。
+     */
+    public static Bitmap scaledStroked(String d, int size, int color) {
+        Path p = PathParser.parse(d);
+        float k = size / 24f;
+        android.graphics.Matrix m = new android.graphics.Matrix();
+        m.setScale(k, k);
+        p.transform(m);
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(bmp);
+        Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
+        pt.setColor(color);
+        pt.setStyle(Paint.Style.STROKE);
+        pt.setStrokeWidth(1.7f * size / 24f);
+        pt.setStrokeCap(Paint.Cap.ROUND);
+        pt.setStrokeJoin(Paint.Join.ROUND);
+        cv.drawPath(p, pt);
+        return bmp;
+    }
+
     /** 描边风格(与 IconPaths 网格一致)。 */
     public static Bitmap stroked(String d, int size, int color) {
         return bitmap(d, size, color, 1.7f, false);
@@ -74,5 +97,10 @@ public final class Vec {
      */
     public static Bitmap minim(String d, int size, int dayColor, int nightColor) {
         return stroked(d, size, com.nisalauncher.ns.ui.minim.MinimSkin.night() ? nightColor : dayColor);
+    }
+
+    /** v1.0.56：放大图标用——路径随 size 一起缩放，图案真正变大。 */
+    public static Bitmap minimSized(String d, int size, int dayColor, int nightColor) {
+        return scaledStroked(d, size, com.nisalauncher.ns.ui.minim.MinimSkin.night() ? nightColor : dayColor);
     }
 }

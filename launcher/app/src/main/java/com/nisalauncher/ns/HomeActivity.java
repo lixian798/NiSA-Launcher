@@ -897,6 +897,15 @@ public class HomeActivity extends Activity implements ThemeState.Listener {
                 if (home != null) home.applyMinimCardAlpha();
             }
 
+            /** v1.0.62：极简音乐卡歌词大小/颜色改动，立刻刷新。 */
+            public void onMinimLyricChanged() {
+                com.nisalauncher.ns.ui.minim.MinimSkin.setLyricScale(
+                        prefs.getMinimLyricScale() / 100f);
+                com.nisalauncher.ns.ui.minim.MinimSkin.setLyricColor(
+                        prefs.getMinimLyricColor());
+                if (home != null) home.applyMinimLyricStyle();
+            }
+
             /** v2.4.4：两个「显示导航信息」开关，改完立刻生效。 */
             public void onNavInfoChanged() {
                 if (home != null) home.applyNavInfoSwitches();
@@ -1468,6 +1477,10 @@ public class HomeActivity extends Activity implements ThemeState.Listener {
         /* v1.0.23：极简卡片透明度从设置读入（MinimSkin 静态缓存，卡片构建时用）。 */
         com.nisalauncher.ns.ui.minim.MinimSkin.setCardAlpha(
                 Math.round(prefs.getMinimCardAlpha() * 2.55f));
+        com.nisalauncher.ns.ui.minim.MinimSkin.setLyricScale(
+                prefs.getMinimLyricScale() / 100f);
+        com.nisalauncher.ns.ui.minim.MinimSkin.setLyricColor(
+                prefs.getMinimLyricColor());
         if (home != null) home.applyMinimCardAlpha();
 
         if (reload) {

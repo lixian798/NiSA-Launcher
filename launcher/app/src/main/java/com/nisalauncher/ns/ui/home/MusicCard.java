@@ -96,7 +96,8 @@ public class MusicCard extends LinearLayout {
         setBackground(Ui.cardTagged(this));
         setPadding(14, 14, 22, 14);
         /* v1.0.12：整张卡片可点 = 打开设置里指定的音乐应用；
-         * 三个控制键是子 View 且各自可点，点键不会冒到卡片这一层。 */
+         * v1.0.63：卡片主页改为整卡点击延伸（打开音乐应用保留由外层业务决定），
+         * 标题/歌手不再单独消费点击，点歌名、歌词或空白都能触发卡片延伸。 */
         setClickable(true);
         setOnClickListener(new OnClickListener() {
             public void onClick(View v) {

@@ -2,21 +2,31 @@
 
 # NiSA 桌面
 
-**为老车机而生的车机桌面 —— 约 533 KB，无 Gradle、无 AndroidX、无第三方依赖**
+**为老车机而生的车机桌面 —— 约 545 KB，无 Gradle、无 AndroidX、无第三方依赖**
 
 适配 HSAE NTDA3 平台车机（Android 4.4.3 / API 19 / armeabi-v7a / 1920×1080）的社区版 Launcher。
 一颗 `HomeActivity` 同时注册 `HOME` 与 `LAUNCHER`，整个应用就是一棵手写 View 树。
 
-> 本仓库是基于 [ybshayu/NiSA-Launcher](https://github.com/ybshayu/NiSA-Launcher) 的**车机适配二创改版**（当前版本 v1.0.51），非原作者官方版本。原作 Copyright 2026 ybshayu，遵循 GPL-3.0 协议，详见 [NOTICE](NOTICE) 与文末「原作与二创说明」。
+> 本仓库是基于 [ybshayu/NiSA-Launcher](https://github.com/ybshayu/NiSA-Launcher) 的**车机适配二创改版**（当前版本 v1.0.63），非原作者官方版本。原作 Copyright 2026 ybshayu，遵循 GPL-3.0 协议，详见 [NOTICE](NOTICE) 与文末「原作与二创说明」。
 
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Android%204.4.3%20(API%2019)-green.svg)](#)
-[![Size](https://img.shields.io/badge/APK-~533KB-orange.svg)](#)
+[![Size](https://img.shields.io/badge/APK-~545KB-orange.svg)](#)
 [![Deps](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#)
 
 </div>
 
 ---
+
+## v1.0.63 更新（音乐联动 / 歌词样式 / 三卡交互）
+
+- **车机蓝牙音乐联动**：接入车机媒体会话（BT_MUSIC），同步蓝牙音乐曲名、歌手、进度与播放状态，支持桌面端上一曲 / 播放暂停 / 下一曲控制；设置里「音乐应用」可单独选择「车机蓝牙音乐」。
+- **本地播放器联动**：轻澄音乐通过 `STATE / CMD` 广播双向同步播放状态、进度与歌词，支持桌面播控；读取同名 `.lrc` 或轻澄音乐缓存歌词并解析多行时间戳歌词。
+- **极简音乐卡改版**：去掉音源标签；有专辑图显示封面，无封面显示旋转黑胶唱片（随主题强调色、暂停停转）；放大播控按钮并同步放大内部图标。
+- **极简多行歌词**：当前句前后各 3 句（最多 7 行），当前句加粗高亮、上下句半透明并缩小，字号按区域自适应；蓝牙或本地无歌词时保持空白。
+- **歌词样式设置**：设置新增「极简歌词大小」（70%–140%，默认 100%）与「极简歌词颜色」（28 色色板，默认跟随昼夜主题），调整即时生效并持久保存。
+- **极简三卡换位与延伸**：长按约半秒拾起卡片拖到另一张卡位置互换；点击卡片按槽位向左或向右延伸并隐藏相邻卡（中间卡按左右半决定方向，两侧卡向内），再点收起；顺序与展开状态持久化。
+- **卡片式主页三卡交互**：底部三卡同样支持长按换位与点击左右延伸隐藏相邻卡；音乐卡整卡（歌名、歌词、空白区）参与点击延伸与收起，上一曲 / 播放 / 下一曲保留原有播控功能。
 
 ## 二创改版新增与优化（v1.0.51）
 

@@ -103,6 +103,12 @@ public class AppCard extends FrameLayout implements AppRepo.Listener {
         listener = l;
     }
 
+    /** v1.0.61：卡片主页点击延伸——点应用条空白区域（非应用图标）也回调卡片点击。 */
+    public void setCardTapListener(OnClickListener l) {
+        setOnClickListener(l);
+        hs.setOnClickListener(l);
+    }
+
     /**
      * v2.9.2：触点是否落在应用条上、且**还有继续横滑的余地**。
      *

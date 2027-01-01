@@ -82,10 +82,12 @@ public class MinimHome extends FrameLayout {
     private final int[] slots = new int[3];
     /** -1 = 全收起，0..2 = 展开槽。 */
     private int expanded = -1;
+    /** v1.0.59：展开方向。-1 向左吃左侧卡，1 向右吃右侧卡；中间卡可由点击左右半决定。 */
+    private int expandedDir;
 
     private Listener listener;
 
-    /* 手势状态：只有"拾起换位"一条拖动路径（改宽度已改为纯点击） */
+    /* 手势状态：只有"长按换位"一条拖动路径（改宽度已改为纯点击） */
     private static final int IDLE = 0, SWAP = 2;
     private int mode = IDLE;
     private float downX, downY;
@@ -93,6 +95,21 @@ public class MinimHome extends FrameLayout {
     private int swapTo = -1;
     /** 长按拾起（拾起后横拖才换位）。 */
     private boolean pickedUp;
+    /** v1.0.59：长按计时（按在卡内子控件上也能拾起整张卡换位）。 */
+    private boolean pressing;
+    private float tapLocalX = -1f;
+    private int tapCardW;
+    private final Runnable pickupRun = new Runnable() {
+        public void run() {
+            if (!pressing || pickedUp || downCard < 0 || !isShown()) return;
+            pickedUp = true;
+            View v = cardViews[slots[downCard]];
+            if (v != null) {
+                v.setAlpha(0.8f);
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            }
+        }
+    };
 
     public MinimHome(Context c, AppRepo repo, Prefs prefs) {
         super(c);
@@ -185,6 +202,11 @@ public class MinimHome extends FrameLayout {
     /** v1.0.23：设置里拖动「卡片透明度」滑杆后即时重刷三张卡。 */
     public void applyCardAlpha() {
         applyWallpaperTransparency();
+    }
+
+    /** v1.0.62：设置里改了歌词大小/颜色后即时刷新音乐卡歌词。 */
+    public void applyLyricStyle() {
+        if (musicCard != null) musicCard.applyLyricStyle();
     }
 
     /** 昼夜切换后重建（MinimSkin 色值在构造期读取）。 */
@@ -352,6 +374,21 @@ public class MinimHome extends FrameLayout {
         }
         expanded = prefs.getMinimExpand();
         if (expanded < -1 || expanded > 2) expanded = -1;
+        expandedDir = prefs.getMinimExpandDir();
+        normalizeExpandDir();
+    }
+
+    /** 边缘槽只能朝屏幕内侧延伸；中间槽保留用户点击选择的左右方向（默认向右）。 */
+    private void normalizeExpandDir() {
+        if (expanded < 0) {
+            expandedDir = 0;
+        } else if (expanded == 0) {
+            expandedDir = 1;
+        } else if (expanded == 2) {
+            expandedDir = -1;
+        } else if (expandedDir != -1 && expandedDir != 1) {
+            expandedDir = 1;
+        }
     }
 
     private static int parseInt(String s, int def) {
@@ -365,6 +402,7 @@ public class MinimHome extends FrameLayout {
     private void saveSlots() {
         prefs.setMinimSlots(slots[0] + "," + slots[1] + "," + slots[2]);
         prefs.setMinimExpand(expanded);
+        prefs.setMinimExpandDir(expandedDir);
     }
 
     /* ---------- 布局 ---------- */
@@ -396,17 +434,17 @@ public class MinimHome extends FrameLayout {
     }
 
     /**
-     * v1.9.22：展开时不是 2:1:1，而是**吃掉相邻卡的位置并把相邻卡隐藏**：
+     * v1.0.59：展开时吃掉一侧相邻卡的位置并把那张卡隐藏：
      * <ul>
-     *   <li>展开槽 0（最左）：占 0+1，隐藏 1，显示 [0][2]</li>
-     *   <li>展开槽 1（中间）：占 1+2，隐藏 2，显示 [0][1]</li>
-     *   <li>展开槽 2（最右）：占 1+2，隐藏 1，显示 [0][2]</li>
+     *   <li>槽 0（最左）：只能向右占 0+1，隐藏 1，显示 [0][2]</li>
+     *   <li>槽 1（中间）：向右占 1+2 隐藏 2 → [0][1]；向左占 0+1 隐藏 0 → [1][2]</li>
+     *   <li>槽 2（最右）：只能向左占 1+2，隐藏 1，显示 [0][2]</li>
      * </ul>
      * 全收起时显示三张。
      */
     private int[] visibleSlots() {
         if (expanded == 0) return new int[]{0, 2};
-        if (expanded == 1) return new int[]{0, 1};
+        if (expanded == 1) return expandedDir < 0 ? new int[]{1, 2} : new int[]{0, 1};
         if (expanded == 2) return new int[]{0, 2};
         return new int[]{0, 1, 2};
     }
@@ -459,25 +497,24 @@ public class MinimHome extends FrameLayout {
         }
     }
 
-    /** 轻点=展开/收起；长按=拾起（拖=换位）。按卡实例绑定，槽位实时查。 */
+    /** 轻点=展开/收起（中间卡点左半向左延伸、点右半向右延伸）；长按=拾起拖到别的槽换位。 */
     private void bindCardTap(final View card) {
         card.setClickable(true);
-        card.setLongClickable(true);
         card.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
                 if (pickedUp) return;   // 拾起后的抬手不当作点击
                 int i = indexOf(card);
-                if (i >= 0) setExpanded(expanded == i ? -1 : i);
-            }
-        });
-        card.setOnLongClickListener(new OnLongClickListener() {
-            public boolean onLongClick(View v) {
-                int i = indexOf(card);
-                if (i < 0) return true;
-                pickedUp = true;
-                downCard = i;
-                card.setAlpha(0.8f);
-                return true;
+                if (i < 0) return;
+                if (expanded == i) {
+                    setExpanded(-1, 0);
+                    return;
+                }
+                int dir = 1;
+                if (i == 1) {
+                    /* v1.0.59：中间卡按点击位置决定延伸方向，左半吃左卡 / 右半吃右卡。 */
+                    dir = (tapCardW > 0 && tapLocalX >= 0f && tapLocalX < tapCardW / 2f) ? -1 : 1;
+                }
+                setExpanded(i, dir);
             }
         });
     }
@@ -494,13 +531,15 @@ public class MinimHome extends FrameLayout {
 
     /* ---------- 展开状态 ---------- */
 
-    private void setExpanded(int idx) {
+    private void setExpanded(int idx, int dir) {
         expanded = idx;
+        expandedDir = dir;
+        normalizeExpandDir();
         saveSlots();
         buildRow();
     }
 
-    /* ---------- 手势：只剩"长按拾起后拖卡互换"（白竖条不参与手势） ---------- */
+    /* ---------- 手势：长按拾起后拖卡互换（白竖条不参与手势） ---------- */
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
@@ -510,38 +549,68 @@ public class MinimHome extends FrameLayout {
                 downY = ev.getY();
                 resetPickup();
                 downCard = cardAt(ev.getX(), ev.getY());
-                return false;      // 不抢 DOWN：轻点/长按交给卡片自己
+                if (downCard >= 0) {
+                    View dv = cardViews[slots[downCard]];
+                    tapLocalX = ev.getX() - dv.getLeft();
+                    tapCardW = dv.getWidth();
+                } else {
+                    tapLocalX = -1f;
+                    tapCardW = 0;
+                }
+                pressing = downCard >= 0;
+                if (pressing) {
+                    removeCallbacks(pickupRun);
+                    postDelayed(pickupRun, ViewConfiguration.getLongPressTimeout());
+                }
+                return false;      // 不抢 DOWN：轻点交给卡片/子控件自己
             case MotionEvent.ACTION_MOVE:
-                float dx = ev.getX() - downX, dy = ev.getY() - downY;
-                /* 换位只在"长按拾起"之后触发（否则会和 Activity 的翻页手势打架） */
-                if (pickedUp && downCard >= 0
-                        && Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy) * 1.2f) {
-                    startSwap();
+                if (pickedUp) {
+                    /* 长按已拾起：不再让子控件抢事件，后续移动/抬手由本层统一处理换位。 */
                     return true;
+                }
+                float dx = ev.getX() - downX, dy = ev.getY() - downY;
+                if (pressing && dx * dx + dy * dy > touchSlopSq()) {
+                    pressing = false;
+                    removeCallbacks(pickupRun);
                 }
                 return false;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                resetPickup();     // 长按后没拖就抬手：把半透明恢复
+                if (pickedUp) {
+                    /* 长按后抬手：拦截给 onTouchEvent 收尾，既完成换位也不触发卡片/子控件点击。 */
+                    return true;
+                }
+                resetPickup();     // 普通抬手：清掉计时
                 return false;
             default:
                 return false;
         }
     }
 
+    private int touchSlopSq() {
+        int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        return slop * slop;
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_MOVE:
+                if (pickedUp && mode == IDLE && downCard >= 0) {
+                    float dx = ev.getX() - downX, dy = ev.getY() - downY;
+                    if (Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                        startSwap();
+                    }
+                }
                 if (mode == SWAP) swapMove(ev.getX());
-                return mode != IDLE;
+                return mode != IDLE || pickedUp;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 if (mode == SWAP) swapEnd();
                 resetPickup();
                 return true;
             default:
-                return true;
+                return pickedUp;
         }
     }
 
@@ -568,6 +637,8 @@ public class MinimHome extends FrameLayout {
 
     /** 清掉"长按拾起"的半透明状态（抬手/取消/新手势按下都走这里）。 */
     private void resetPickup() {
+        pressing = false;
+        removeCallbacks(pickupRun);
         pickedUp = false;
         mode = IDLE;
         downCard = -1;
@@ -600,6 +671,7 @@ public class MinimHome extends FrameLayout {
             slots[swapTo] = a;
             if (expanded == downCard) expanded = swapTo;
             else if (expanded == swapTo) expanded = downCard;
+            normalizeExpandDir();
             saveSlots();
             buildRow();
         }
@@ -639,5 +711,17 @@ public class MinimHome extends FrameLayout {
 
     public void refreshApps() {
         appCard.refresh();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        resetPickup();
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE) resetPickup();
     }
 }

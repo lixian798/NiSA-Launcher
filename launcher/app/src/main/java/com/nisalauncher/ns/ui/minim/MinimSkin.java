@@ -71,7 +71,24 @@ public final class MinimSkin {
         return night() ? 0xFF6A7587 : 0xFF8B96A6;
     }
 
+    /** v1.0.62：极简歌词大小倍率（设置里 70%~140%，默认 1.0）与自定义颜色（0=跟随昼夜默认）。 */
+    private static float lyricScale = 1f;
+    private static int lyricColor = 0;
+
+    public static void setLyricScale(float s) {
+        lyricScale = Math.max(0.5f, Math.min(1.6f, s));
+    }
+
+    public static float lyricScale() {
+        return lyricScale;
+    }
+
+    public static void setLyricColor(int c) {
+        lyricColor = c;
+    }
+
     public static int lyric() {
+        if (lyricColor != 0) return lyricColor;
         return night() ? 0xFF9FD0FF : 0xFF2F7AE5;
     }
 

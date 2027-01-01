@@ -19,6 +19,7 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import com.nisalauncher.ns.data.CarBtMusicBridge;
 import com.nisalauncher.ns.data.DataHub;
 import com.nisalauncher.ns.data.Health;
 import com.nisalauncher.ns.data.Prefs;
@@ -54,6 +55,8 @@ public class SettingsPage extends Page {
         void onColorsChanged();
         /** v1.0.23：极简页卡片透明度滑杆变动，立即重刷三张卡。 */
         void onCardAlphaChanged();
+        /** v1.0.62：极简音乐卡歌词大小 / 颜色变动，立即刷新歌词。 */
+        void onMinimLyricChanged();
         void onWeatherCity(int adcode, String name);
         void onWeatherRefresh();
         void toast(String msg);
@@ -159,6 +162,9 @@ public class SettingsPage extends Page {
                 Ui.lp(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         /* v1.0.23：极简模式三张卡片的背景透明度调节（20%~100% 不透明度）。 */
         c1.addView(cardAlphaRow(c), Ui.lp(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        /* v1.0.62：极简音乐卡歌词大小与颜色。 */
+        c1.addView(lyricSizeRow(c), Ui.lp(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        c1.addView(lyricColorRow(c), Ui.lp(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         /* v1.0.2 第 6 项：锁定当前主页。开启后左右滑动不再切换主页；
          * 副文字实时显示当前主页样式，用户仍可从设置里的入口主动更换。 */
         c1.addView(lockRow(c), Ui.lp(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -596,6 +602,166 @@ public class SettingsPage extends Page {
         return box;
     }
 
+    /* ---------- v1.0.62：极简音乐卡歌词大小 / 颜色 ---------- */
+    private SeekBar lyricSizeBar;
+    private TextView lyricSizeVal;
+    private LinearLayout lyricColorGrid;
+    private View lyricColorDot;
+    private TextView lyricColorVal;
+
+    /** 滑杆：歌词大小 70%~140%（默认 100%，以原自动字号为基准）。 */
+    private View lyricSizeRow(Context c) {
+        LinearLayout col = Ui.col(c);
+        col.setPadding(2, 11, 2, 8);
+
+        LinearLayout texts = Ui.row(c);
+        texts.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout tcol = Ui.col(c);
+        tcol.addView(Ui.text(c, "极简歌词大小", 14, Palette.TX, false));
+        TextView d = Ui.text(c, "极简音乐卡歌词字号缩放（超出区域会自动缩小适配）",
+                11, Palette.TX, false);
+        d.setAlpha(0.4f);
+        tcol.addView(d, Ui.lpm(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 0, 0, 2, 0, 0));
+        texts.addView(tcol, Ui.lp(0, LayoutParams.WRAP_CONTENT, 1f));
+        lyricSizeVal = Ui.text(c, "100%", 13, Palette.TX, true);
+        texts.addView(lyricSizeVal);
+        col.addView(texts, Ui.lp(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        lyricSizeBar = new SeekBar(c);
+        lyricSizeBar.setMax(70);          // 70% ~ 140%
+        lyricSizeBar.setProgress(30);     // 默认 100%
+        lyricSizeBar.setMinimumHeight(34);
+        lyricSizeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                int pct = progress + 70;
+                if (lyricSizeVal != null) lyricSizeVal.setText(pct + "%");
+                if (!fromUser || prefs == null) return;
+                prefs.setMinimLyricScale(pct);
+                if (listener != null) listener.onMinimLyricChanged();
+            }
+
+            public void onStartTrackingTouch(SeekBar sb) {
+            }
+
+            public void onStopTrackingTouch(SeekBar sb) {
+            }
+        });
+        col.addView(lyricSizeBar, Ui.lpm(LayoutParams.MATCH_PARENT, 38, 0, 4, 6, 0, 0));
+
+        FrameLayout box = Ui.frame(c);
+        box.addView(col, new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        View line = new View(c);
+        line.setBackgroundColor(0x12FFFFFF);
+        box.addView(line, Ui.flpm(LayoutParams.MATCH_PARENT, 1, Gravity.BOTTOM, 0, 0, 0, 0));
+        return box;
+    }
+
+    /** 色板：极简歌词颜色（默认跟随昼夜主题）。 */
+    private View lyricColorRow(Context c) {
+        LinearLayout col = Ui.col(c);
+        col.setPadding(2, 11, 2, 10);
+
+        LinearLayout texts = Ui.row(c);
+        texts.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout tcol = Ui.col(c);
+        tcol.addView(Ui.text(c, "极简歌词颜色", 14, Palette.TX, false));
+        TextView d = Ui.text(c, "当前句与上下句使用同色（默认跟随昼夜主题）",
+                11, Palette.TX, false);
+        d.setAlpha(0.4f);
+        tcol.addView(d, Ui.lpm(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 0, 0, 2, 0, 0));
+        texts.addView(tcol, Ui.lp(0, LayoutParams.WRAP_CONTENT, 1f));
+
+        lyricColorDot = new View(c);
+        texts.addView(lyricColorDot, new LinearLayout.LayoutParams(22, 22));
+        lyricColorVal = Ui.text(c, "跟随主题", 13, Palette.TX, true);
+        texts.addView(lyricColorVal, Ui.lpm(LayoutParams.WRAP_CONTENT,
+                LayoutParams.WRAP_CONTENT, 0, 8, 0, 0, 0));
+        col.addView(texts, Ui.lp(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        lyricColorGrid = Ui.col(c);
+        col.addView(lyricColorGrid, Ui.lpm(LayoutParams.MATCH_PARENT,
+                LayoutParams.WRAP_CONTENT, 0, 0, 8, 0, 0));
+
+        FrameLayout box = Ui.frame(c);
+        box.addView(col, new FrameLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        View line = new View(c);
+        line.setBackgroundColor(0x12FFFFFF);
+        box.addView(line, Ui.flpm(LayoutParams.MATCH_PARENT, 1, Gravity.BOTTOM, 0, 0, 0, 0));
+        return box;
+    }
+
+    private void refreshLyricColorGrid() {
+        if (lyricColorGrid == null || prefs == null) return;
+        Context c = getContext();
+        int cur = prefs.getMinimLyricColor();
+        lyricColorGrid.removeAllViews();
+        final int cols = 9;
+        final int dotSize = 28;
+        for (int i = 0; i < SWATCHES.length; i += cols) {
+            LinearLayout row = Ui.row(c);
+            for (int j = 0; j < cols; j++) {
+                int idx = i + j;
+                if (idx >= SWATCHES.length) {
+                    row.addView(Ui.spacer(c), Ui.lpm(0, 1, 1f, 0, 0, 0, 0));
+                    continue;
+                }
+                row.addView(lyricSwatch(c, idx, cur),
+                        Ui.lpm(0, dotSize, 1f, 0, 0, 0, 0));
+            }
+            lyricColorGrid.addView(row, Ui.lpm(LayoutParams.MATCH_PARENT, dotSize,
+                    0, 0, i == 0 ? 0 : 8, 0, 0));
+        }
+        /* 顶部预览圆点与当前文字 */
+        android.graphics.drawable.GradientDrawable d =
+                new android.graphics.drawable.GradientDrawable();
+        d.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        if (cur == 0) {
+            d.setColor(0xFF9FD0FF);
+            d.setStroke(2, 0x66FFFFFF);
+            if (lyricColorVal != null) lyricColorVal.setText("跟随主题");
+        } else {
+            d.setColor(cur);
+            d.setStroke(2, 0x66FFFFFF);
+            if (lyricColorVal != null) {
+                lyricColorVal.setText(String.format("#%06X", cur & 0xFFFFFF));
+            }
+        }
+        if (lyricColorDot != null) lyricColorDot.setBackground(d);
+    }
+
+    private View lyricSwatch(Context c, final int idx, int cur) {
+        int color = SWATCHES[idx];
+        boolean active = (cur == 0 && idx == 0) || (cur != 0 && color == cur);
+        FrameLayout cell = Ui.frame(c);
+        View dot = new View(c);
+        android.graphics.drawable.GradientDrawable d =
+                new android.graphics.drawable.GradientDrawable();
+        d.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        if (idx == 0) {
+            d.setColor(0x33888888);
+            d.setStroke(active ? 4 : 2, 0xFF888888);
+        } else {
+            d.setColor(color);
+            d.setStroke(active ? 4 : 1, active ? 0xFFFF9F43 : 0x66000000);
+        }
+        dot.setBackground(d);
+        cell.addView(dot, Ui.flpm(26, 26, Gravity.CENTER, 0, 0, 0, 0));
+        cell.setOnClickListener(new OnClickListener() {
+            public void onClick(View v) {
+                if (prefs == null) return;
+                prefs.setMinimLyricColor(SWATCHES[idx]);
+                refreshLyricColorGrid();
+                if (listener != null) {
+                    listener.onMinimLyricChanged();
+                    listener.toast("歌词颜色 → " + SWATCH_NAMES[idx]);
+                }
+            }
+        });
+        return cell;
+    }
+
     /** 由 Activity 在 bind 与主页切换时喂当前主页名。 */
     public void refreshHomeLock(int homePageIndex) {
         if (prefs != null) setToggleState(switches[3], prefs.getHomeLock());
@@ -784,6 +950,10 @@ public class SettingsPage extends Page {
             musicAppDesc.setText("未指定 · 点击选择（点音乐卡时打开它）");
             return;
         }
+        if (CarBtMusicBridge.PKG_BT.equals(pkg)) {
+            musicAppDesc.setText("当前：车机蓝牙音乐 · 同步显示播放状态 · 点音乐卡打开");
+            return;
+        }
         String label = null;
         try {
             PackageManager pm = getContext().getPackageManager();
@@ -818,7 +988,7 @@ public class SettingsPage extends Page {
         LinearLayout head = Ui.row(c);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(Ui.text(c, "音乐应用", 20, Palette.TX, true));
-        TextView hint = Ui.text(c, "指定后，点卡片主页的音乐卡即可打开它",
+        TextView hint = Ui.text(c, "指定后，点卡片主页的音乐卡打开它；车机蓝牙音乐会同步显示播放状态",
                 11, Palette.TX, false);
         hint.setAlpha(0.45f);
         head.addView(hint, Ui.lpm(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
@@ -881,6 +1051,37 @@ public class SettingsPage extends Page {
             ris = pm.queryIntentActivities(li, 0);
         } catch (Throwable ignored) {
         }
+
+        /* v1.0.52：车机蓝牙音乐单独放一行（系统里它叫「蓝牙」，改成易懂的名字并说明会同步播放状态） */
+        ResolveInfo btRi = null;
+        if (ris != null) {
+            for (int i = 0; i < ris.size(); i++) {
+                ResolveInfo ri = ris.get(i);
+                if (ri != null && ri.activityInfo != null
+                        && CarBtMusicBridge.PKG_BT.equals(ri.activityInfo.packageName)) {
+                    btRi = ri;
+                    break;
+                }
+            }
+        }
+        if (btRi != null) {
+            Drawable btIcon = null;
+            try {
+                btIcon = btRi.loadIcon(pm);
+            } catch (Throwable ignored) {
+            }
+            LinearLayout btRow = pickerRow(c, btIcon, CarBtMusicBridge.LABEL_BT,
+                    "同步显示歌名、歌手、播放状态 · 点卡片打开", CarBtMusicBridge.PKG_BT.equals(cur));
+            btRow.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) {
+                    if (prefs != null) prefs.setMusicApp(CarBtMusicBridge.PKG_BT);
+                    refreshMusicAppDesc();
+                    if (musicAppOverlay != null) musicAppOverlay.setVisibility(GONE);
+                    if (listener != null) listener.toast("音乐应用 → " + CarBtMusicBridge.LABEL_BT);
+                }
+            });
+            musicAppList.addView(btRow, Ui.lpm(LayoutParams.MATCH_PARENT, 64, 0, 0, 0, 10, 0));
+        }
         if (ris == null || ris.isEmpty()) {
             TextView empty = Ui.text(c, "没有可选的应用", 14, Palette.TX, false);
             empty.setAlpha(0.5f);
@@ -897,6 +1098,7 @@ public class SettingsPage extends Page {
             if (ri.activityInfo == null) continue;
             String p = ri.activityInfo.packageName;
             if (p.equals(c.getPackageName())) continue;     // 排除桌面自己
+            if (CarBtMusicBridge.PKG_BT.equals(p)) continue; // 已在上方单独列出「车机蓝牙音乐」
             if (seen.contains(p)) continue;
             seen.add(p);
             list.add(ri);
@@ -1477,6 +1679,12 @@ public class SettingsPage extends Page {
             cardAlphaBar.setProgress(pct - 20);
             if (cardAlphaVal != null) cardAlphaVal.setText(pct + "%");
         }
+        if (lyricSizeBar != null) {
+            int sc = p.getMinimLyricScale();
+            lyricSizeBar.setProgress(sc - 70);
+            if (lyricSizeVal != null) lyricSizeVal.setText(sc + "%");
+        }
+        refreshLyricColorGrid();
         refreshSwatches();
         refreshCityChips();
     }

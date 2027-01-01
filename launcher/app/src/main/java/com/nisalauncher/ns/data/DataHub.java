@@ -190,6 +190,12 @@ public final class DataHub {
         public long presetIndex = -1;   // FM: 预设位序
         /** >=0 表示有真实进度（USB），-1 表示沿用蓝牙那套「playedMs + 流逝时间」估算。 */
         public long realPosMs = -1;
+        /** v1.0.57：媒体会话提供的专辑封面；车机蓝牙无封面时为 null，极简卡回退旋转黑胶。 */
+        public android.graphics.Bitmap artwork;
+        /** v1.0.60：本地播放器歌词多行窗口（上一句…当前句…下一句）与当前句下标。 */
+        public String lyricNext = "";
+        public String[] lyricWindow;
+        public int lyricCur = -1;
 
         public boolean hasData() {
             return title.length() > 0 || lyricLine.length() > 0;
@@ -345,6 +351,7 @@ public final class DataHub {
     private A2dpMusicReceiver a2dpReceiver;
     /** v1.0.15：本机音乐应用（轻澄音乐）状态/播控桥。 */
     private LocalMusicBridge localMusic;
+    private CarBtMusicBridge carBt;
     private VehicleProvider vehicleProvider;
     private ConnectivityProvider connectivity;
     private AirProvider airProvider;
@@ -397,6 +404,9 @@ public final class DataHub {
         /* v1.0.15：轻澄音乐 STATE 广播 → 音乐槽（只有设置里指定了它才生效） */
         localMusic = new LocalMusicBridge(ctx, this, prefs);
         localMusic.start();
+        /* v1.0.52：车机蓝牙音乐（com.chery.bt）联动桥，选它才生效 */
+        carBt = new CarBtMusicBridge(ctx, this, prefs);
+        carBt.tick();
 
         vehicleProvider = new VehicleProvider(this, main);
         vehicleProvider.start();
@@ -647,6 +657,15 @@ public final class DataHub {
      */
     private void arbitrate() {
         if (!started) return;
+
+        /* v1.0.52：车机蓝牙音乐联动（设置里选了 com.chery.bt 才真正绑定/轮询） */
+        if (carBt != null) {
+            try {
+                carBt.tick();
+            } catch (Throwable t) {
+                fl().log("MUSIC", "车机蓝牙桥异常: " + t);
+            }
+        }
 
         /* 启动竞态兜底：车机上 ISource / USB / RADIO 常比桌面晚发布，
          * 启动那一下连不上不能就此永久降级。每 10 秒补一次，连上即停。 */
@@ -1112,8 +1131,34 @@ public final class DataHub {
         notifyMusic();
     }
 
+    /** v1.0.52：清空蓝牙音乐槽（车机蓝牙音乐未连接/未播放或切换音乐应用时用）。 */
+    public void clearMusicSlot() {
+        boolean changed;
+        synchronized (music) {
+            changed = music.title.length() > 0 || music.artist.length() > 0
+                    || music.lyricLine.length() > 0 || music.playing || music.durationMs > 0;
+            music.title = "";
+            music.artist = "";
+            music.album = "";
+            music.artwork = null;
+            music.lyricLine = "";
+            music.lyricNext = "";
+            music.lyricWindow = null;
+            music.lyricCur = -1;
+            music.durationMs = 0;
+            music.playing = false;
+            music.playedMs = 0;
+            music.trackStartMs = SystemClock.elapsedRealtime();
+            music.realPosMs = -1;
+            lastLyricLine = "";
+            prevTitle = "";
+        }
+        if (changed) notifyMusic();
+    }
+
     /** 蓝牙音乐连接状态（顶栏状态芯片用）。 */
     public boolean isBtMusicConnected() {
+        if (carBt != null && carBt.isDesignated() && carBt.hasSession()) return true;
         if (btMusic != null) {
             try {
                 return btMusic.isConnected();
@@ -1163,10 +1208,20 @@ public final class DataHub {
         return localMusic != null && localMusic.isDesignated();
     }
 
+    /** v1.0.52：设置里指定的音乐应用是不是车机蓝牙音乐（车机媒体会话桥已接管音乐卡）。 */
+    private boolean carBtDesignated() {
+        return carBt != null && carBt.isDesignated();
+    }
+
     public void musicPlay() {
         if (localMusicDesignated()) {
             LocalMusicBridge.sendCmd(ctx, LocalMusicBridge.CMD_RESUME);
             fl().log("MUSIC", "轻澄音乐 cmd=resume");
+            return;
+        }
+        if (carBtDesignated()) {
+            CarBtMusicBridge.sendCmd(ctx, CarBtMusicBridge.CMD_PLAY);
+            fl().log("MUSIC", "车机蓝牙 cmd=PLAY");
             return;
         }
         fl().log("BTM", "指令 play, binder=" + (btMusic != null ? "已连接" : "未连接"));
@@ -1184,6 +1239,11 @@ public final class DataHub {
             fl().log("MUSIC", "轻澄音乐 cmd=pause");
             return;
         }
+        if (carBtDesignated()) {
+            CarBtMusicBridge.sendCmd(ctx, CarBtMusicBridge.CMD_PAUSE);
+            fl().log("MUSIC", "车机蓝牙 cmd=PAUSE");
+            return;
+        }
         fl().log("BTM", "指令 pause, binder=" + (btMusic != null ? "已连接" : "未连接"));
         if (btMusic == null) return;
         try {
@@ -1197,6 +1257,11 @@ public final class DataHub {
         if (localMusicDesignated()) {
             LocalMusicBridge.sendCmd(ctx, LocalMusicBridge.CMD_PREV);
             fl().log("MUSIC", "轻澄音乐 cmd=prev");
+            return;
+        }
+        if (carBtDesignated()) {
+            CarBtMusicBridge.sendCmd(ctx, CarBtMusicBridge.CMD_PREV);
+            fl().log("MUSIC", "车机蓝牙 cmd=PAST");
             return;
         }
         if (curSource == SourceClient.SRC_RADIO) {
@@ -1224,6 +1289,11 @@ public final class DataHub {
             fl().log("MUSIC", "轻澄音乐 cmd=next");
             return;
         }
+        if (carBtDesignated()) {
+            CarBtMusicBridge.sendCmd(ctx, CarBtMusicBridge.CMD_NEXT);
+            fl().log("MUSIC", "车机蓝牙 cmd=NEXT");
+            return;
+        }
         if (curSource == SourceClient.SRC_RADIO) {
             fl().log("RADIO", "指令 next, binder=" + (radioClient != null ? "已连接" : "未连接"));
             if (radioClient != null) radioClient.next();
@@ -1247,6 +1317,13 @@ public final class DataHub {
         if (localMusicDesignated()) {
             LocalMusicBridge.sendCmd(ctx, LocalMusicBridge.CMD_TOGGLE);
             fl().log("MUSIC", "轻澄音乐 cmd=toggle");
+            return;
+        }
+        if (carBtDesignated()) {
+            boolean playing = music.playing;
+            CarBtMusicBridge.sendCmd(ctx,
+                    playing ? CarBtMusicBridge.CMD_PAUSE : CarBtMusicBridge.CMD_PLAY);
+            fl().log("MUSIC", "车机蓝牙 cmd=" + (playing ? "PAUSE" : "PLAY"));
             return;
         }
         if (curSource == SourceClient.SRC_RADIO) {
@@ -1306,6 +1383,10 @@ public final class DataHub {
         }
         if (vehicleProvider != null) vehicleProvider.stop();
         if (localMusic != null) localMusic.stop();
+        if (carBt != null) {
+            carBt.stop();
+            carBt = null;
+        }
         if (connectivity != null) connectivity.stop();
         if (airProvider != null) airProvider.stop();
         if (diagnoseProvider != null) diagnoseProvider.stop();
@@ -1854,6 +1935,24 @@ public final class DataHub {
         return driving() && guide.cameraFresh();
     }
 
+    /**
+     * v1.0.60：本地播放器多行歌词同步。
+     * @param window 要显示的多行歌词（上一句…当前句…下一句），null/空表示无歌词（保持空白）
+     * @param cur    当前句在 window 里的下标
+     */
+    public void setLocalLyrics(String[] window, int cur, String current, String next) {
+        boolean changed;
+        synchronized (music) {
+            music.lyricLine = current == null ? "" : current;
+            music.lyricNext = next == null ? "" : next;
+            music.lyricWindow = window;
+            music.lyricCur = cur;
+            lastLyricLine = music.lyricLine;
+            changed = true;
+        }
+        if (changed) notifyMusic();
+    }
+
     public void updateLyricLine(String line) {
         synchronized (music) {
             if (line == null || line.length() == 0) return;
@@ -1891,17 +1990,32 @@ public final class DataHub {
             if (artist != null) music.artist = artist;
             if (album != null) music.album = album;
             if (durationMs > 0) music.durationMs = durationMs;
+            else if (newTrack) music.durationMs = 0;
             if (title != null && title.length() > 0) music.lastMetaAt = SystemClock.elapsedRealtime();
             if (newTrack) {
                 music.playedMs = 0;
                 music.trackStartMs = SystemClock.elapsedRealtime();
                 music.lyricLine = "";
+                music.lyricNext = "";
+                music.lyricWindow = null;
+                music.lyricCur = -1;
+                music.artwork = null;
                 lastLyricLine = "";
                 fl().log("MUSIC", "切歌 → " + title
                         + (durationMs > 0 ? " 时长" + (durationMs / 1000) + "s" : ""));
             }
         }
         notifyMusic();
+    }
+
+    /** v1.0.57：更新专辑封面（无封面传 null）。 */
+    public void updateArtwork(android.graphics.Bitmap art) {
+        boolean changed;
+        synchronized (music) {
+            changed = music.artwork != art;
+            music.artwork = art;
+        }
+        if (changed) notifyMusic();
     }
 
     public void updatePlayStatus(boolean playing) {

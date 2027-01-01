@@ -94,33 +94,33 @@ public class DockBar extends FrameLayout {
         musicGroup = Ui.row(c);
         ((LinearLayout) musicGroup).setGravity(Gravity.CENTER_VERTICAL);
 
-        IconView prev = Ui.icon(c, IconPaths.PREV, 20, Palette.TX);
+        IconView prev = Ui.icon(c, IconPaths.PREV, 30, Palette.TX);
         prev.setAlpha(0.9f);
         prev.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
                 if (listener != null) listener.onPrev();
             }
         });
-        ((LinearLayout) musicGroup).addView(prev, Ui.lp(24, 24));
+        ((LinearLayout) musicGroup).addView(prev, Ui.lp(36, 36));
 
         FrameLayout playBtn = Ui.frame(c);
-        playIcon = Ui.iconFill(c, IconPaths.PLAY, 22, Palette.TX);
-        playBtn.addView(playIcon, Ui.flGravity(22, 22, Gravity.CENTER));
+        playIcon = Ui.iconFill(c, IconPaths.PLAY, 33, Palette.TX);
+        playBtn.addView(playIcon, Ui.flGravity(33, 33, Gravity.CENTER));
         playBtn.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
                 if (listener != null) listener.onMusicToggle();
             }
         });
-        ((LinearLayout) musicGroup).addView(playBtn, Ui.lpm(34, 34, 0, 12, 0, 0, 0));
+        ((LinearLayout) musicGroup).addView(playBtn, Ui.lpm(51, 51, 0, 18, 0, 18, 0));
 
-        IconView next = Ui.icon(c, IconPaths.NEXT, 20, Palette.TX);
+        IconView next = Ui.icon(c, IconPaths.NEXT, 30, Palette.TX);
         next.setAlpha(0.9f);
         next.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
                 if (listener != null) listener.onNext();
             }
         });
-        ((LinearLayout) musicGroup).addView(next, Ui.lpm(24, 24, 0, 12, 0, 0, 0));
+        ((LinearLayout) musicGroup).addView(next, Ui.lp(36, 36));
 
         musicHint = Ui.text(c, "", 12, Palette.TX, false);
         musicHint.setAlpha(0.45f);
@@ -142,7 +142,7 @@ public class DockBar extends FrameLayout {
          * 歌词居中；最右只留歌名/歌手。 */
         row.addView(homePill, Ui.lpm(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 0, 2, 0, 0, 0));
         row.addView(companyPill, Ui.lpm(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 0, 6, 0, 0, 0));
-        row.addView(musicGroup, Ui.lpm(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, 0, 10, 0, 0, 0));
+        row.addView(musicGroup, Ui.lpm(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, 0, 30, 0, 0, 0));
         row.addView(lyricBox, Ui.lp(0, LayoutParams.MATCH_PARENT, 1f));
         row.addView(mini, Ui.lp(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
         row.addView(musicHint, Ui.lpm(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 0, 8, 0, 0, 0));

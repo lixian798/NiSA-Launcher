@@ -2,6 +2,7 @@ package com.nisalauncher.ns.ui.home;
 
 import android.content.Context;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -9,6 +10,7 @@ import android.widget.LinearLayout;
 import java.util.Calendar;
 
 import com.nisalauncher.ns.data.AppRepo;
+import com.nisalauncher.ns.data.CarBtMusicBridge;
 import com.nisalauncher.ns.data.Prefs;
 import com.nisalauncher.ns.data.DataHub;
 import com.nisalauncher.ns.ui.Ui;
@@ -105,6 +107,27 @@ public class HomeScreen extends FrameLayout {
     private final TravelCard travelCard;
     private final MusicCard musicCard;
     private final AppCard appCard;
+    /** v1.0.61：卡片主页底部三卡容器（点击延伸时需要重排可见卡片与权重）。 */
+    private final LinearLayout homeCards;
+    /** 卡片主页展开状态：-1 全收起，0 出行 / 1 音乐 / 2 应用。 */
+    private int cardExpanded = -1;
+    /** 卡片主页展开方向：-1 向左吃左卡，1 向右吃右卡（中间音乐卡可由点击左右半决定）。 */
+    private int cardExpandedDir;
+    private float cardTapX = -1f;
+    private int cardTapW;
+    /** v1.0.63：卡片主页三卡位置（槽位→卡型）。0=出行 1=音乐 2=应用。 */
+    private static final int CARD_TRAVEL = 0, CARD_MUSIC = 1, CARD_APP = 2;
+    private final int[] cardSlots = {CARD_TRAVEL, CARD_MUSIC, CARD_APP};
+    private boolean homePressing, homePickedUp, homeSwapping;
+    private int homeDownSlot = -1, homeSwapTo = -1;
+    private float homeDownRawX, homeDownRawY;
+    private final Runnable homePickupRun = new Runnable() {
+        public void run() {
+            if (homePressing && isShown() && hasWindowFocus()) {
+                homePickedUp = true;
+            }
+        }
+    };
     /** v2.3.0：卡片主页的导航/巡航区（与信息页共用 NavZone）。 */
     private final NavZone navZone;
     /** v1.0.6：卡片主页右上角的翻页时钟（自带走时，不需要外部驱动）。 */
@@ -162,7 +185,7 @@ public class HomeScreen extends FrameLayout {
         /* v2.2.0：顶栏由 Activity 挂到 stage 层（全页面常驻），这里不再 addView。 */
 
         /* ---- 页 0：信息页式导航区 + 三张卡（v2.3.0）---- */
-        LinearLayout cards = Ui.row(c);
+        homeCards = Ui.row(c);
         travelCard = new TravelCard(c);
         musicCard = new MusicCard(c);
         appCard = new AppCard(c, repo, prefs);
@@ -170,9 +193,9 @@ public class HomeScreen extends FrameLayout {
 
         // 权重：音乐卡播放时最宽（原导航卡那套宽度动画原样移植过来）；
         // 应用卡是横滑列表，窄一点也能滑。
-        cards.addView(travelCard, Ui.lp(0, LayoutParams.MATCH_PARENT, W_TRAVEL));
-        cards.addView(musicCard, Ui.lpm(0, LayoutParams.MATCH_PARENT, W_MUSIC_ACTIVE, 18, 0, 0, 0));
-        cards.addView(appCard, Ui.lpm(0, LayoutParams.MATCH_PARENT, W_APP_ACTIVE, 18, 0, 0, 0));
+        homeCards.addView(travelCard, Ui.lp(0, LayoutParams.MATCH_PARENT, W_TRAVEL));
+        homeCards.addView(musicCard, Ui.lpm(0, LayoutParams.MATCH_PARENT, W_MUSIC_ACTIVE, 18, 0, 0, 0));
+        homeCards.addView(appCard, Ui.lpm(0, LayoutParams.MATCH_PARENT, W_APP_ACTIVE, 18, 0, 0, 0));
 
         /* v2.3.0：主页 = 导航/巡航区（与信息页共用 NavZone，绝对坐标照搬）+ 底部三卡。
          * 导航区先加（在下层），三卡后加（在上层），两者区域不重叠。 */
@@ -185,7 +208,7 @@ public class HomeScreen extends FrameLayout {
         navZone.setNavPlacement(27, 318, 556, 136);
         homeBox.addView(navZone, Ui.flpm(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT,
                 Gravity.TOP, 0, 0, 0, 0));
-        homeBox.addView(cards, Ui.flpm(LayoutParams.MATCH_PARENT, CARDS_HEIGHT, Gravity.BOTTOM,
+        homeBox.addView(homeCards, Ui.flpm(LayoutParams.MATCH_PARENT, CARDS_HEIGHT, Gravity.BOTTOM,
                 MARGIN, 0, MARGIN, CARDS_BOTTOM));
         /* v1.0.6：翻页时钟（移植自轻澄桌面）。放在卡片主页右上角那块空白区：
          * 1920×720 车机上对应 x1108..1906 / y165..410（右距 14、上距 165、798×245），
@@ -216,6 +239,318 @@ public class HomeScreen extends FrameLayout {
 
         /* v2.4.4：按设置里的开关初始化两个主页的导航信息显示。 */
         applyNavInfoSwitches();
+
+        /* v1.0.61：卡片主页底部三卡点击左右延伸（恢复上次展开状态），并绑定点击。 */
+        loadCardSlots();
+        cardExpanded = prefs.getCardExpand();
+        if (cardExpanded < -1 || cardExpanded > 2) cardExpanded = -1;
+        cardExpandedDir = prefs.getCardExpandDir();
+        normalizeHomeExpandDir();
+        bindHomeCardTaps();
+        layoutHomeCards();
+    }
+
+    /** v1.0.61：卡片主页点击延伸——边缘卡只能朝内延伸，中间音乐卡按点击左/右半决定方向。 */
+    private void normalizeHomeExpandDir() {
+        if (cardExpanded < 0) {
+            cardExpandedDir = 0;
+        } else if (cardExpanded == 0) {
+            cardExpandedDir = 1;
+        } else if (cardExpanded == 2) {
+            cardExpandedDir = -1;
+        } else if (cardExpandedDir != -1 && cardExpandedDir != 1) {
+            cardExpandedDir = 1;
+        }
+    }
+
+    /** v1.0.63：从 Prefs 读卡片主页三卡顺序（兼容旧数据/去重，异常回默认）。 */
+    private void loadCardSlots() {
+        String s = prefs.getCardSlots();
+        int[] def = {CARD_TRAVEL, CARD_MUSIC, CARD_APP};
+        int[] parsed = new int[3];
+        boolean ok = false;
+        if (s != null && s.length() > 0) {
+            String[] parts = s.split(",");
+            boolean[] used = new boolean[3];
+            ok = parts.length == 3;
+            for (int i = 0; i < 3 && ok; i++) {
+                try {
+                    int v = Integer.parseInt(parts[i].trim());
+                    if (v < 0 || v > 2 || used[v]) ok = false;
+                    else {
+                        parsed[i] = v;
+                        used[v] = true;
+                    }
+                } catch (Exception e) {
+                    ok = false;
+                }
+            }
+        }
+        for (int i = 0; i < 3; i++) cardSlots[i] = ok ? parsed[i] : def[i];
+    }
+
+    private void saveCardSlots() {
+        if (prefs != null) {
+            prefs.setCardSlots(cardSlots[0] + "," + cardSlots[1] + "," + cardSlots[2]);
+        }
+    }
+
+    private View homeCardByType(int type) {
+        return type == CARD_TRAVEL ? travelCard : (type == CARD_MUSIC ? musicCard : appCard);
+    }
+
+    private int homeIndexOfCard(View card) {
+        for (int i = 0; i < 3; i++) {
+            if (homeCardByType(cardSlots[i]) == card) return i;
+        }
+        return -1;
+    }
+
+    private View homeCardAt(int slot) {
+        return homeCardByType(cardSlots[slot]);
+    }
+
+    /** 与极简页同一套规则：展开卡吃掉一侧相邻槽并隐藏那张卡，全收起显示三张。 */
+    private int[] homeVisibleSlots() {
+        if (cardExpanded == 0) return new int[]{0, 2};
+        if (cardExpanded == 1) return cardExpandedDir < 0 ? new int[]{1, 2} : new int[]{0, 1};
+        if (cardExpanded == 2) return new int[]{0, 2};
+        return new int[]{0, 1, 2};
+    }
+
+    private void layoutHomeCards() {
+        int[] vis = homeVisibleSlots();
+        boolean expMode = cardExpanded >= 0;
+        homeCards.removeAllViews();
+        for (int i = 0; i < vis.length; i++) {
+            int slot = vis[i];
+            View v = homeCardAt(slot);
+            float w;
+            if (expMode) {
+                w = slot == cardExpanded ? 2f : 1f;
+            } else {
+                int type = cardSlots[slot];
+                if (type == CARD_TRAVEL) {
+                    w = W_TRAVEL;
+                } else if (type == CARD_MUSIC) {
+                    w = musicWide ? W_MUSIC_ACTIVE : W_MUSIC_IDLE;
+                } else {
+                    w = musicWide ? W_APP_ACTIVE : W_APP_IDLE;
+                }
+            }
+            LinearLayout.LayoutParams lp =
+                    new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, w);
+            if (i > 0) lp.leftMargin = 18;
+            homeCards.addView(v, lp);
+        }
+    }
+
+    private void setCardExpanded(int idx, int dir) {
+        cardExpanded = idx;
+        cardExpandedDir = dir;
+        normalizeHomeExpandDir();
+        if (prefs != null) {
+            prefs.setCardExpand(cardExpanded);
+            prefs.setCardExpandDir(cardExpandedDir);
+        }
+        layoutHomeCards();
+    }
+
+    private void onHomeCardTap(int slot, float localX, int width) {
+        if (slot < 0) return;
+        if (cardExpanded == slot) {
+            setCardExpanded(-1, 0);
+            return;
+        }
+        int dir = 1;
+        if (slot == 1) {
+            dir = (width > 0 && localX >= 0f && localX < width / 2f) ? -1 : 1;
+        }
+        setCardExpanded(slot, dir);
+    }
+
+    /** 点击位置换算成卡片内坐标（用 DOWN 时的屏幕 x 与卡片屏幕 left）。 */
+    private float homeTapLocalX(View card) {
+        if (card == null) return -1f;
+        int[] loc = new int[2];
+        card.getLocationOnScreen(loc);
+        return homeDownRawX - loc[0];
+    }
+
+    private void bindHomeCardTaps() {
+        travelCard.setOnClickListener(new OnClickListener() {
+            public void onClick(View v) {
+                if (homePickedUp || homeSwapping) return;
+                int slot = homeIndexOfCard(travelCard);
+                onHomeCardTap(slot, homeTapLocalX(travelCard), travelCard.getWidth());
+            }
+        });
+        musicCard.setClickable(true);
+        musicCard.setOnClickListener(new OnClickListener() {
+            public void onClick(View v) {
+                if (homePickedUp || homeSwapping) return;
+                int slot = homeIndexOfCard(musicCard);
+                onHomeCardTap(slot, homeTapLocalX(musicCard), musicCard.getWidth());
+            }
+        });
+        OnClickListener appTap = new OnClickListener() {
+            public void onClick(View v) {
+                if (homePickedUp || homeSwapping) return;
+                int slot = homeIndexOfCard(appCard);
+                onHomeCardTap(slot, homeTapLocalX(appCard), appCard.getWidth());
+            }
+        };
+        appCard.setCardTapListener(appTap);
+    }
+
+    /* ---------- v1.0.63：卡片主页三卡长按拾起、横向拖动换位 ---------- */
+
+    private int homeSlopSq() {
+        int slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        return slop * slop;
+    }
+
+    /** 屏幕坐标命中的卡片槽位；不在三卡区域返回 -1。 */
+    private int homeCardAtRaw(float rawX, float rawY) {
+        if (homeCards == null || homeCards.getVisibility() != VISIBLE) return -1;
+        int[] loc = new int[2];
+        homeCards.getLocationOnScreen(loc);
+        float x = rawX - loc[0];
+        float y = rawY - loc[1];
+        if (x < 0 || y < 0 || x > homeCards.getWidth() || y > homeCards.getHeight()) return -1;
+        for (int i = 0; i < 3; i++) {
+            View v = homeCardAt(i);
+            if (v.getParent() != homeCards) continue;   // 展开时被隐藏/移除的卡不参与
+            if (x >= v.getLeft() && x <= v.getRight()
+                    && y >= v.getTop() && y <= v.getBottom()) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void resetHomePickup() {
+        homePressing = false;
+        removeCallbacks(homePickupRun);
+        homePickedUp = false;
+        homeSwapping = false;
+        homeDownSlot = -1;
+        homeSwapTo = -1;
+        for (int i = 0; i < 3; i++) {
+            View v = homeCardByType(i);
+            if (v != null) v.setAlpha(1f);
+        }
+    }
+
+    @Override
+    public boolean onInterceptTouchEvent(MotionEvent ev) {
+        if (pageIndex != 0) {
+            return super.onInterceptTouchEvent(ev);
+        }
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                resetHomePickup();
+                homeDownRawX = ev.getRawX();
+                homeDownRawY = ev.getRawY();
+                if (cardExpanded >= 0) return false;   // 展开态不参与换位
+                homeDownSlot = homeCardAtRaw(homeDownRawX, homeDownRawY);
+                homePressing = homeDownSlot >= 0;
+                if (homePressing) {
+                    removeCallbacks(homePickupRun);
+                    postDelayed(homePickupRun,
+                            android.view.ViewConfiguration.getLongPressTimeout());
+                }
+                return false;      // 轻点仍交给卡片/子控件
+            case MotionEvent.ACTION_MOVE:
+                if (homePickedUp) return true;
+                if (homePressing) {
+                    float dx = ev.getRawX() - homeDownRawX;
+                    float dy = ev.getRawY() - homeDownRawY;
+                    if (dx * dx + dy * dy > homeSlopSq()) {
+                        homePressing = false;
+                        removeCallbacks(homePickupRun);
+                    }
+                }
+                return false;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (homePickedUp) return true;
+                resetHomePickup();
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent ev) {
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_MOVE:
+                if (homePickedUp && !homeSwapping && homeDownSlot >= 0) {
+                    float dx = ev.getRawX() - homeDownRawX;
+                    float dy = ev.getRawY() - homeDownRawY;
+                    if (Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                        startHomeSwap();
+                    }
+                }
+                if (homeSwapping) homeSwapMove(ev.getRawX());
+                return homeSwapping || homePickedUp;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (homeSwapping) homeSwapEnd();
+                resetHomePickup();
+                return true;
+            default:
+                return homePickedUp;
+        }
+    }
+
+    private void startHomeSwap() {
+        homeSwapping = true;
+        homeSwapTo = homeDownSlot;
+        View v = homeCardAt(homeDownSlot);
+        if (v != null) v.setAlpha(0.55f);
+    }
+
+    private void homeSwapMove(float rawX) {
+        int[] loc = new int[2];
+        homeCards.getLocationOnScreen(loc);
+        float x = rawX - loc[0];
+        int best = homeDownSlot;
+        float bd = Float.MAX_VALUE;
+        for (int i = 0; i < 3; i++) {
+            View v = homeCardAt(i);
+            if (v.getParent() != homeCards) continue;
+            float cx = (v.getLeft() + v.getRight()) / 2f;
+            float d = Math.abs(x - cx);
+            if (d < bd) {
+                bd = d;
+                best = i;
+            }
+        }
+        homeSwapTo = best;
+    }
+
+    private void homeSwapEnd() {
+        if (homeDownSlot >= 0) {
+            View v = homeCardAt(homeDownSlot);
+            if (v != null) v.setAlpha(1f);
+        }
+        if (homeSwapTo >= 0 && homeDownSlot >= 0 && homeSwapTo != homeDownSlot) {
+            int a = cardSlots[homeDownSlot];
+            cardSlots[homeDownSlot] = cardSlots[homeSwapTo];
+            cardSlots[homeSwapTo] = a;
+            if (cardExpanded == homeDownSlot) cardExpanded = homeSwapTo;
+            else if (cardExpanded == homeSwapTo) cardExpanded = homeDownSlot;
+            normalizeHomeExpandDir();
+            saveCardSlots();
+            if (prefs != null) {
+                prefs.setCardExpand(cardExpanded);
+                prefs.setCardExpandDir(cardExpandedDir);
+            }
+            layoutHomeCards();
+        }
+        homeSwapTo = -1;
     }
 
     public void setListener(final Listener l) {
@@ -361,6 +696,11 @@ public class HomeScreen extends FrameLayout {
         if (pageMinim != null) pageMinim.applyCardAlpha();
     }
 
+    /** v1.0.62：设置里改了极简歌词大小/颜色后即时刷新。 */
+    public void applyMinimLyricStyle() {
+        if (pageMinim != null) pageMinim.applyLyricStyle();
+    }
+
     /** v2.3.0：宽度动画的判据从"导航中有内容"改成"有没有音乐在放"。
      *  用户要求保持原来那套逻辑一致：有内容 → 1.85，没内容 → 0.85。 */
     private boolean musicActive(DataHub hub) {
@@ -381,6 +721,7 @@ public class HomeScreen extends FrameLayout {
         if (wide == musicWide) return;
         musicWide = wide;
         musicCard.setCompact(!wide);
+        if (cardExpanded >= 0) return;   // 展开态宽度由点击延伸决定，收起时再按最新 musicWide 恢复
         setWeight(musicCard, wide ? W_MUSIC_ACTIVE : W_MUSIC_IDLE);
         setWeight(appCard, wide ? W_APP_ACTIVE : W_APP_IDLE);
     }
@@ -467,6 +808,11 @@ public class HomeScreen extends FrameLayout {
         if (pkg.equals(cachedMusicPkg)) return cachedMusicLabel;
         String label = "";
         if (pkg.length() > 0) {
+            if (CarBtMusicBridge.PKG_BT.equals(pkg)) {
+                cachedMusicPkg = pkg;
+                cachedMusicLabel = CarBtMusicBridge.LABEL_BT;
+                return cachedMusicLabel;
+            }
             boolean found = false;
             if (repo != null) {
                 for (AppRepo.Entry e : repo.apps()) {
@@ -536,7 +882,9 @@ public class HomeScreen extends FrameLayout {
      * （2026-10-16 在测试机上实测到，测试时误把音乐卡和天气卡换了位置）。
      */
     public boolean isPickingUpCard() {
-        return pageIndex == 2 && pageMinim.isPickingUp();
+        if (pageIndex == 2) return pageMinim.isPickingUp();
+        if (pageIndex == 0) return homePickedUp || homeSwapping;
+        return false;
     }
 
     /**

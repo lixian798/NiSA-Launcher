@@ -256,6 +256,26 @@ public final class Prefs {
         sp.edit().putInt(K_MINIM_CARD_ALPHA, Math.max(20, Math.min(100, pct))).apply();
     }
 
+    /* ---------- v1.0.62：极简音乐卡歌词大小 / 颜色 ---------- */
+
+    public int getMinimLyricScale() {
+        int v = sp.getInt(K_MINIM_LYRIC_SCALE, 100);
+        return Math.max(70, Math.min(140, v));
+    }
+
+    public void setMinimLyricScale(int pct) {
+        sp.edit().putInt(K_MINIM_LYRIC_SCALE, Math.max(70, Math.min(140, pct))).apply();
+    }
+
+    /** 0 = 跟随昼夜主题；非 0 = 用户指定的 ARGB 颜色。 */
+    public int getMinimLyricColor() {
+        return sp.getInt(K_MINIM_LYRIC_COLOR, 0);
+    }
+
+    public void setMinimLyricColor(int color) {
+        sp.edit().putInt(K_MINIM_LYRIC_COLOR, color).apply();
+    }
+
     /* ---------- 导航壁纸模式（导航时压暗壁纸） ---------- */
 
     public boolean getNavDim() {
@@ -298,6 +318,15 @@ public final class Prefs {
 
     private static final String K_MINIM_SLOTS = "minimSlots";
     private static final String K_MINIM_EXPAND = "minimExpand";
+    private static final String K_MINIM_EXPAND_DIR = "minimExpandDir";
+    /** v1.0.61：卡片主页底部三卡的点击延伸状态。 */
+    private static final String K_CARD_EXPAND = "cardExpand";
+    private static final String K_CARD_EXPAND_DIR = "cardExpandDir";
+    /** v1.0.63：卡片主页底部三卡顺序（0出行 1音乐 2应用）。 */
+    private static final String K_CARD_SLOTS = "cardSlots";
+    /** v1.0.62：极简音乐卡歌词大小（70~140%，默认100）与颜色（0=跟随昼夜主题）。 */
+    private static final String K_MINIM_LYRIC_SCALE = "minimLyricScale";
+    private static final String K_MINIM_LYRIC_COLOR = "minimLyricColor";
 
     /** 三槽卡型，逗号分隔（0导航 1音乐 2天气应用）。空 = 用默认。 */
     public String getMinimSlots() {
@@ -315,6 +344,41 @@ public final class Prefs {
 
     public void setMinimExpand(int idx) {
         sp.edit().putInt(K_MINIM_EXPAND, idx).apply();
+    }
+
+    /** v1.0.59：展开方向。-1 向左（吃掉左侧卡），1 向右（吃掉右侧卡），0 跟随槽位默认。 */
+    public int getMinimExpandDir() {
+        return sp.getInt(K_MINIM_EXPAND_DIR, 0);
+    }
+
+    public void setMinimExpandDir(int dir) {
+        sp.edit().putInt(K_MINIM_EXPAND_DIR, dir < 0 ? -1 : (dir > 0 ? 1 : 0)).apply();
+    }
+
+    /** v1.0.61：卡片主页三卡展开槽，-1 全收起，0..2 对应 出行/音乐/应用。 */
+    public int getCardExpand() {
+        return sp.getInt(K_CARD_EXPAND, -1);
+    }
+
+    public void setCardExpand(int idx) {
+        sp.edit().putInt(K_CARD_EXPAND, idx).apply();
+    }
+
+    public int getCardExpandDir() {
+        return sp.getInt(K_CARD_EXPAND_DIR, 0);
+    }
+
+    public void setCardExpandDir(int dir) {
+        sp.edit().putInt(K_CARD_EXPAND_DIR, dir < 0 ? -1 : (dir > 0 ? 1 : 0)).apply();
+    }
+
+    /** v1.0.63：卡片主页三卡从左到右顺序，逗号分隔（0出行 1音乐 2应用）。 */
+    public String getCardSlots() {
+        return sp.getString(K_CARD_SLOTS, "");
+    }
+
+    public void setCardSlots(String s) {
+        sp.edit().putString(K_CARD_SLOTS, s == null ? "" : s).apply();
     }
 
     /* ---------- 快捷面板（卡片主页两侧上滑弹出的 2×2 四应用，与常用应用独立保存） ---------- */

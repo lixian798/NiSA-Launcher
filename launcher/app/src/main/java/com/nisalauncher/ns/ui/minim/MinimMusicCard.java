@@ -1,6 +1,12 @@
 package com.nisalauncher.ns.ui.minim;
 
 import android.content.Context;
+import android.graphics.Typeface;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -37,10 +43,12 @@ public class MinimMusicCard extends RoundedCard {
     }
 
     private final FrameLayout coverBox;
+    private final ImageView coverArt;
+    private final VinylView vinyl;
+    private android.graphics.Bitmap lastArt;
+    private String lastTitle;
     private final TextView title;
     private final TextView artist;
-    private final LinearLayout srcRow;
-    private final TextView[] srcTags = new TextView[3];
     private final View progFill;
     private final TextView cur;
     private final TextView dur;
@@ -49,11 +57,10 @@ public class MinimMusicCard extends RoundedCard {
     /** 歌词基准字号；长内容会自动缩小到 16px，再长则由 ScrollView 滚动完整查看。 */
     private static final float LYRIC_PX = 34f;
     private float lyricBase = LYRIC_PX;
-    private String lastLyricText;
+    private float lyricScale = 1f;
+    private String lastLyricKey;
     /* v1.9.29：增量更新缓存。原来每秒重建音源芯片背景、重设进度 LayoutParams、
      * 重设播放图标，是极简页每秒无谓布局的主要来源。 */
-    /** v2.8.0：上次高亮过的音源，-2 表示还没初始化过（任何真实值都会触发首次重绘）。 */
-    private int lastSrc = -2;
     private boolean lastPlaying;
     private float lastProg = -2f;
     private final ImageView playIco;
@@ -82,13 +89,14 @@ public class MinimMusicCard extends RoundedCard {
         head.setGravity(Gravity.CENTER_VERTICAL);
 
         coverBox = Ui.frame(c);
-        ImageView cover = new ImageView(c);
-        /* 封面占位: 矢量音符(与其它页同源 IconPaths), 底色用皮肤面板色。 */
-        cover.setImageBitmap(Vec.minim(com.nisalauncher.ns.ui.IconPaths.NOTE,
-                88, 0xFF8FA6C9, 0xFF5A7896));
-        cover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        coverBox.setBackground(Ui.glass(10f, MinimSkin.panelFill(), MinimSkin.panelBrd()));
-        coverBox.addView(cover, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        coverBox.setBackground(null);
+        /* v1.0.57：有专辑封面就显示封面，没有（车机蓝牙/收音等）则显示旋转黑胶唱片。 */
+        vinyl = new VinylView(c);
+        coverBox.addView(vinyl, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        coverArt = new ImageView(c);
+        coverArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        coverArt.setVisibility(View.GONE);
+        coverBox.addView(coverArt, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         head.addView(coverBox, Ui.lp(88, 88));
 
         LinearLayout texts = Ui.col(c);
@@ -100,18 +108,6 @@ public class MinimMusicCard extends RoundedCard {
         artist.setSingleLine(true);
         artist.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(artist, Ui.lpm(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 0, 0, 4, 0, 0));
-        srcRow = Ui.row(c);
-        /* v2.5.2 曾只留「蓝牙音乐」，因为当时车机侧只有蓝牙有数据源。
-         * v2.8.0 起 USB 和收音机都接了真实数据，三个芯片恢复，当前音源高亮。 */
-        String[] tagNames = {"蓝牙", "USB", "FM"};
-        for (int i = 0; i < tagNames.length; i++) {
-            TextView t = Ui.text(c, tagNames[i], 10, MinimSkin.tx3(), false);
-            t.setBackground(Ui.glass(8f, MinimSkin.chipFill(false), MinimSkin.chipBrd(false)));
-            t.setPadding(9, 2, 9, 2);
-            srcTags[i] = t;
-            srcRow.addView(t, Ui.lpm(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 0, i == 0 ? 0 : 6, 0, 0, 0));
-        }
-        texts.addView(srcRow, Ui.lpm(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 0, 0, 8, 0, 0));
         head.addView(texts, Ui.lpm(0, LayoutParams.WRAP_CONTENT, 1f, 12, 0, 0, 0));
         col.addView(head, Ui.lp(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
@@ -135,32 +131,40 @@ public class MinimMusicCard extends RoundedCard {
         lyric.setGravity(Gravity.CENTER);
         lyric.setLineSpacing(0, 1.25f);
         lyric.setPadding(0, 4, 0, 4);
+        lyricScale = MinimSkin.lyricScale();
         lyricScroll = new ScrollView(c);
         lyricScroll.setVerticalScrollBarEnabled(false);
         lyricScroll.setFillViewport(true);
+        /* v1.0.61：歌词区占满卡片中部，点击歌词区也转交给卡片本身，触发极简页卡片的左右延伸。 */
+        lyricScroll.setClickable(true);
+        lyricScroll.setOnClickListener(new OnClickListener() {
+            public void onClick(View v) {
+                performClick();
+            }
+        });
         lyricScroll.addView(lyric, new FrameLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         col.addView(lyricScroll, Ui.lpm(LayoutParams.MATCH_PARENT, 0, 1f, 0, 12, 0, 8));
 
-        /* ---- 控制行（贴底） ---- */
+        /* ---- 控制行（贴底，按钮放大 2 倍方便车机操作） ---- */
         LinearLayout ctl = Ui.row(c);
         ctl.setGravity(Gravity.CENTER);
         prevIco = ctlBtn(c, com.nisalauncher.ns.ui.IconPaths.PREV, 0);
-        ctl.addView(prevIco, Ui.lp(44, 44));
+        ctl.addView(prevIco, Ui.lp(88, 88));
         FrameLayout play = Ui.frame(c);
         playIco = new ImageView(c);
-        playIco.setImageBitmap(Vec.minim(com.nisalauncher.ns.ui.IconPaths.PLAY,
-                26, 0xFF323232, 0xFFFFFFFF));
+        playIco.setImageBitmap(Vec.minimSized(com.nisalauncher.ns.ui.IconPaths.PLAY,
+                52, 0xFF323232, 0xFFFFFFFF));
         playIco.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        play.addView(playIco, Ui.flGravity(26, 26, Gravity.CENTER));
+        play.addView(playIco, Ui.flGravity(52, 52, Gravity.CENTER));
         play.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
                 if (listener != null) listener.onToggle();
             }
         });
-        ctl.addView(play, Ui.lpm(54, 54, 0, 18, 0, 18, 0));
+        ctl.addView(play, Ui.lpm(108, 108, 0, 36, 0, 36, 0));
         nextIco = ctlBtn(c, com.nisalauncher.ns.ui.IconPaths.NEXT, 1);
-        ctl.addView(nextIco, Ui.lp(44, 44));
+        ctl.addView(nextIco, Ui.lp(88, 88));
         col.addView(ctl, Ui.lpm(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 4));
     }
 
@@ -169,9 +173,9 @@ public class MinimMusicCard extends RoundedCard {
         FrameLayout b = Ui.frame(c);
         b.setBackground(Ui.oval(MinimSkin.chipFill(false), MinimSkin.chipBrd(false)));
         ImageView ico = new ImageView(c);
-        ico.setImageBitmap(Vec.minim(path, 22, 0xFF323232, 0xFFFFFFFF));
+        ico.setImageBitmap(Vec.minimSized(path, 44, 0xFF323232, 0xFFFFFFFF));
         ico.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        b.addView(ico, Ui.flGravity(22, 22, Gravity.CENTER));
+        b.addView(ico, Ui.flGravity(44, 44, Gravity.CENTER));
         b.setOnClickListener(new OnClickListener() {
             public void onClick(View v) {
                 if (listener == null) return;
@@ -206,17 +210,25 @@ public class MinimMusicCard extends RoundedCard {
         boolean bt = hub.isBtMusicConnected();
         boolean live = m.hasData() || (src == 4 && bt);
 
-        /* 音源芯片：当前音源高亮。只在音源变化时重设背景（v1.9.29 的增量更新原则）。 */
-        if (src != lastSrc) {
-            lastSrc = src;
-            for (int i = 0; i < srcTags.length; i++) {
-                if (srcTags[i] == null) continue;
-                boolean on = (i == 0 && src == 4) || (i == 1 && src == 2) || (i == 2 && src == 1);
-                srcTags[i].setTextColor(on ? MinimSkin.acc() : MinimSkin.tx3());
-                srcTags[i].setBackground(Ui.glass(8f, on ? MinimSkin.accBg() : MinimSkin.chipFill(false),
-                        on ? MinimSkin.acc() : MinimSkin.chipBrd(false)));
+        /* v1.0.57：封面同步——有专辑封面显示封面；没有则显示旋转黑胶（播放转、暂停停）。 */
+        android.graphics.Bitmap art = live ? m.artwork : null;
+        if (art != lastArt) {
+            lastArt = art;
+            if (art != null) {
+                coverArt.setImageBitmap(art);
+                coverArt.setVisibility(View.VISIBLE);
+                vinyl.setVisibility(View.GONE);
+            } else {
+                coverArt.setImageDrawable(null);
+                coverArt.setVisibility(View.GONE);
+                vinyl.setVisibility(View.VISIBLE);
             }
         }
+        if (m.title != null && !m.title.equals(lastTitle)) {
+            lastTitle = m.title;
+            if (art == null) vinyl.resetAngle();
+        }
+        vinyl.setPlaying(live && m.playing && art == null);
 
         if (m.hasData()) {
             Ui.setText(title, m.title);
@@ -246,26 +258,39 @@ public class MinimMusicCard extends RoundedCard {
             progFill.setScaleX(p);
         }
 
-        /* 歌词常驻：有词显示词；暂停加前缀；没词给状态说明。
-         * v1.9.23：只在内容变化时重排字号（每秒刷新不重复测量）。 */
+        /* 歌词区（封面下方、进度条与播控之间的红框区域）：
+         * 蓝牙/车机音源无歌词时保持空白；本地播放器（轻澄音乐）有歌词时显示多行窗口，
+         * 当前句加粗放大，上下句缩小变淡，按区域高度自适应字号铺满中间区域。
+         * 只在内容/播放态变化时重建，避免每秒重排。 */
         String ly = m.lyricLine == null ? "" : m.lyricLine;
-        String ltxt;
-        if (!live) ltxt = src == 1 ? "收音机 · 未在播放"
-                : src == 2 ? "USB · 未在播放" : "蓝牙音乐 · 未连接";
-        else if (ly.length() > 0) ltxt = m.playing ? ly : "已暂停 · " + ly;
-        else ltxt = m.playing ? "正在播放" : "已暂停";
-        if (!ltxt.equals(lastLyricText)) {
-            lastLyricText = ltxt;
-            lyric.setText(ltxt);
-            fitLyric();
+        String[] win = live ? m.lyricWindow : null;
+        if (win != null && win.length == 0) win = null;
+        boolean hasLyric = live && (ly.length() > 0 || win != null);
+        StringBuilder lk = new StringBuilder();
+        if (!hasLyric) {
+            lk.append('0');
+        } else {
+            lk.append(m.playing ? '1' : '0').append('|').append(m.lyricCur).append('|');
+            if (win != null) {
+                for (int i = 0; i < win.length; i++) lk.append(win[i]).append('\u0001');
+            } else {
+                lk.append(ly);
+            }
+        }
+        String lkey = lk.toString();
+        if (!lkey.equals(lastLyricKey)) {
+            lastLyricKey = lkey;
+            CharSequence styled = buildLyric(m, hasLyric, ly, win, m.lyricCur);
+            lyric.setText(styled);
+            if (styled.length() > 0) fitLyric();
         }
 
         if (m.playing != lastPlaying) {
             lastPlaying = m.playing;
-            playIco.setImageBitmap(Vec.minim(
+            playIco.setImageBitmap(Vec.minimSized(
                     m.playing ? com.nisalauncher.ns.ui.IconPaths.PAUSE
                               : com.nisalauncher.ns.ui.IconPaths.PLAY,
-                    26, 0xFF323232, 0xFFFFFFFF));
+                    52, 0xFF323232, 0xFFFFFFFF));
         }
     }
 
@@ -273,20 +298,78 @@ public class MinimMusicCard extends RoundedCard {
         return s / 60 + ":" + (s % 60 < 10 ? "0" : "") + (s % 60);
     }
 
+    /** 构造多行歌词：当前句加粗放大并保持主题强调色，上下句缩小、降低透明度。 */
+    private CharSequence buildLyric(DataHub.Music m, boolean hasLyric,
+                                    String ly, String[] win, int cur) {
+        if (!hasLyric) return "";
+        int base = MinimSkin.lyric();
+        if (win != null && win.length > 0) {
+            int c = (cur >= 0 && cur < win.length) ? cur : 0;
+            SpannableStringBuilder sb = new SpannableStringBuilder();
+            for (int i = 0; i < win.length; i++) {
+                if (i > 0) sb.append('\n');
+                String line = win[i] == null ? "" : win[i];
+                if (i == c && !m.playing && line.length() > 0) line = "已暂停 · " + line;
+                int st = sb.length();
+                sb.append(line);
+                int en = sb.length();
+                if (i == c) {
+                    sb.setSpan(new StyleSpan(Typeface.BOLD), st, en,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    sb.setSpan(new RelativeSizeSpan(1.26f), st, en,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    sb.setSpan(new ForegroundColorSpan(base), st, en,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                } else {
+                    sb.setSpan(new RelativeSizeSpan(0.78f), st, en,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    sb.setSpan(new ForegroundColorSpan((base & 0x00FFFFFF) | 0x99000000),
+                            st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+            }
+            return sb;
+        }
+        if (ly.length() > 0) {
+            String line = m.playing ? ly : "已暂停 · " + ly;
+            SpannableStringBuilder sb = new SpannableStringBuilder(line);
+            sb.setSpan(new ForegroundColorSpan(base), 0, sb.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            return sb;
+        }
+        return "";
+    }
+
+    /** v1.0.62：设置里改了歌词大小/颜色后即时刷新（清理缓存，下一次 update 重建着色与排版）。 */
+    public void applyLyricStyle() {
+        lyricScale = MinimSkin.lyricScale();
+        lastLyricKey = null;
+        if (lyric != null && lyric.getText() != null && lyric.getText().length() > 0) {
+            fitLyric();
+        }
+    }
+
     /**
-     * 歌词自适应（v1.9.23）：以 34px 为基准，放不下就每 2px 缩一档，最低 16px；
-     * 仍然超长时由外层 ScrollView 滚动，保证任何长度的歌词都能完整看到（不被截断）。
+     * v1.0.60：多行歌词自适应——按行数与歌词区可用高度计算初始字号，
+     * 再按实际测量高度收小，直到整段歌词能完整居中铺在中间区域。
      */
     private void fitLyric() {
         if (lyric == null || lyricScroll == null) return;
         lyric.post(new Runnable() {
             public void run() {
+                CharSequence text = lyric.getText();
+                if (text == null || text.length() == 0) return;
                 int availW = lyricScroll.getWidth()
                         - lyric.getPaddingLeft() - lyric.getPaddingRight();
                 int availH = lyricScroll.getHeight()
                         - lyric.getPaddingTop() - lyric.getPaddingBottom();
                 if (availW <= 0 || availH <= 0) return;
-                float size = lyricBase;
+                int lines = 1;
+                for (int i = 0; i < text.length(); i++) {
+                    if (text.charAt(i) == '\n') lines++;
+                }
+                float ls = lyricScale <= 0f ? 1f : lyricScale;
+                float byHeight = availH / (lines * 1.18f);
+                float size = Math.min(48f * sc * ls, Math.max(16f, byHeight * ls));
                 while (true) {
                     lyric.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size);
                     lyric.measure(
@@ -294,7 +377,7 @@ public class MinimMusicCard extends RoundedCard {
                                     availW, android.view.View.MeasureSpec.AT_MOST),
                             android.view.View.MeasureSpec.makeMeasureSpec(
                                     0, android.view.View.MeasureSpec.UNSPECIFIED));
-                    if (lyric.getMeasuredHeight() <= availH || size <= 16f) break;
+                    if (lyric.getMeasuredHeight() <= availH || size <= 10f) break;
                     size -= 2f;
                 }
                 lyric.requestLayout();
