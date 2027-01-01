@@ -1,0 +1,64 @@
+name: release-v1.0.63
+
+on:
+  push:
+    paths:
+      - '.release-trigger'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Update source and create v1.0.63 release with APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/src.zip "https://aka.doubaocdn.com/s/IemlX4kuMi"
+          unzip -o /tmp/src.zip -d .
+          curl -fsSL --retry 3 -o /tmp/NisaLauncher_v1.0.63.apk "https://aka.doubaocdn.com/s/ZBDA3UgCeq"
+          ls -l /tmp/NisaLauncher_v1.0.63.apk
+          sha256sum /tmp/NisaLauncher_v1.0.63.apk | awk '{print $1"  NisaLauncher_v1.0.63.apk"}' > /tmp/NisaLauncher_v1.0.63.apk.sha256
+          rm -rf .github .release-trigger
+          git config user.name "lixian798"
+          git config user.email "3099347479@qq.com"
+          git add -A
+          git commit -m "NiSA Launcher 车机适配二创版 v1.0.63（音乐联动 / 歌词样式 / 三卡交互）"
+          git push origin HEAD:main
+          cat > /tmp/notes.md <<'EOF'
+          ## NiSA 桌面 · 车机适配二创版 v1.0.63
+
+          基于开源项目 [ybshayu/NiSA-Launcher](https://github.com/ybshayu/NiSA-Launcher)（原作者 ybshayu，Copyright 2026 ybshayu，GPL-3.0）的车机适配二创改版。
+
+          > 本版本为二次创作，非原作者官方版本；界面优化与功能改动均为二创内容，遵循 GPL-3.0 协议，仅供学习交流。
+
+          ### 本次主要更新内容
+
+          - **车机蓝牙音乐联动**：接入车机媒体会话（BT_MUSIC），同步蓝牙音乐曲名、歌手、进度与播放状态，支持桌面端上一曲 / 播放暂停 / 下一曲控制；设置里「音乐应用」可单独选择「车机蓝牙音乐」。
+          - **本地播放器联动**：轻澄音乐通过 `STATE / CMD` 广播双向同步播放状态、进度与歌词，支持桌面播控；读取同名 `.lrc` 或轻澄音乐缓存歌词，解析多行时间戳歌词。
+          - **极简音乐卡改版**：去掉音源标签；有专辑图时显示封面，无封面时显示随音乐旋转的黑胶唱片（随主题强调色，暂停停转）；放大播控按钮并同步放大内部图标。
+          - **极简多行歌词**：显示当前句及前后各 3 句（最多 7 行），当前句加粗高亮、上下句半透明并缩小，字号按区域高度自适应；蓝牙或本地无歌词时保持空白。
+          - **歌词样式设置**：设置新增「极简歌词大小」（70%–140%，默认 100%）与「极简歌词颜色」（28 色色板，默认跟随昼夜主题），调整即时生效并持久保存。
+          - **极简三卡换位与延伸**：长按约半秒拾起卡片，横向拖到另一张卡位置松手即可互换；点击卡片按槽位向左或向右延伸并隐藏相邻卡（中间卡按点击左 / 右半决定方向，两侧卡向内延伸），再点收起；顺序、展开方向与状态均持久化。
+          - **卡片式主页三卡交互**：底部三卡同样支持长按换位与点击左右延伸隐藏相邻卡；音乐卡整卡（歌名、歌词、空白区）参与点击延伸与收起，上一曲 / 播放 / 下一曲三个控制键保留原有播控功能。
+          - **版本信息**：v1.0.63 / versionCode 64，APK 约 545 KB。
+
+          ### 安装说明
+
+          - 适用于 Android 4.4.3（API 19）车机，1920×1080 / 1920×720 横屏。
+          - 下载下方 `NisaLauncher_v1.0.63.apk` 覆盖安装即可；首次使用请按系统提示授予必要权限。
+          - 同目录附 `NisaLauncher_v1.0.63.apk.sha256` 校验文件。
+
+          ### 原作与二创声明
+
+          - 原作：NiSA Launcher，作者 ybshayu，Copyright 2026 ybshayu，开源协议 GPL-3.0。
+          - 本项目展示的改动均为二创改版，非原作者官方版本。
+          - 本项目继续遵循 GPL-3.0 协议，保留原作版权声明（见仓库 LICENSE 与 NOTICE）。
+          EOF
+          gh release create v1.0.63 /tmp/NisaLauncher_v1.0.63.apk /tmp/NisaLauncher_v1.0.63.apk.sha256 --title "v1.0.63 - 车机适配二创版（音乐联动 / 歌词样式 / 三卡换位延伸）" --notes-file /tmp/notes.md --target main
